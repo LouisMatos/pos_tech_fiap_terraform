@@ -33,11 +33,6 @@ variable "auto_scale_options" {
   }
 }
 
-variable "github_org" {
-  description = "Organizacao/usuario dono dos repos no GitHub, usado pelo trust policy do OIDC"
-  type        = string
-}
-
 variable "rds_instance_class" {
   default = "db.t4g.micro"
 }

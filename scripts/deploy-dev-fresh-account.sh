@@ -208,19 +208,14 @@ else
   fi
 fi
 
-# --- 3. ECR primeiro (a Lambda precisa da imagem antes do apply) --------------
-log "Deploy: criando ECR (pré-requisito da Lambda) antes dos applies em paralelo"
+# --- 3. Stack da conta primeiro (ECR, OIDC, roles de CI) ----------------------
+# A Lambda precisa da imagem no ECR antes do apply, e o stack de ambiente lê as
+# roles github-actions-* por data source. Idempotente: reaplicar não muda nada.
+log "Deploy: stack account/ (ECR, OIDC do GitHub, roles de CI) antes dos applies em paralelo"
 
-cd "${TERRAFORM_REPO}"
-terraform init -input=false
-# Só na 1ª execução: -target falha se o state tiver moves pendentes
-# ("Moved resource instances excluded by targeting"), e numa reexecução o
-# ECR já existe e o apply completo abaixo cuida dele.
-if aws ecr describe-repositories --region "${REGION}" --repository-names jlapp-lambda >/dev/null 2>&1; then
-  echo "ECR jlapp-lambda já existe: pulando apply com -target."
-else
-  terraform apply -input=false -auto-approve -var-file=envs/dev.tfvars -target=module.ecr
-fi
+(cd "${TERRAFORM_REPO}/account" \
+  && terraform init -input=false \
+  && terraform apply -input=false -auto-approve)
 
 # --- 3.1 Build + push da imagem da Lambda --------------------------------------
 # O CreateFunction falha com "Source image ... does not exist" se o repo estiver

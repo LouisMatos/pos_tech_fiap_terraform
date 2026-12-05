@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Destrói o ambiente dev criado por deploy-dev-fresh-account.sh e
 # deploy-services-dev.sh, sem deixar órfão. Ordem:
-#   Ingress + LBC (o ALB sai antes da VPC) -> esvazia o ECR ->
-#   lambda_terraform -> db -> terraform -> log group da Lambda.
+#   Ingress + LBC (o ALB sai antes da VPC) -> lambda_terraform -> db ->
+#   terraform -> log group da Lambda.
+# Não toca no stack account/ (ECR, OIDC, roles de CI): é compartilhado com
+# hom/prod. Para apagar a conta inteira: cd account && terraform destroy.
 # Essencial rodar depois de testar, pra não deixar recursos cobrando.
 #
 # Uso:
@@ -23,7 +25,6 @@ LAMBDA_TF_REPO="$(cd "${TERRAFORM_REPO}/../pos_tech_fiap_lambda_terraform" && pw
 CLUSTER_NAME="jlapp-cluster-dev"
 BUDGET_NAME="jlapp-dev-budget"
 LAMBDA_LOG_GROUP="/aws/lambda/jlapp-lambda-cliente-dev"
-ECR_REPOS="jlapp-pedido jlapp-pagamento jlapp-producao jlapp-lambda"
 
 log() { printf '\n\033[1;36m==> %s\033[0m\n' "$1"; }
 warn() { printf '\n\033[1;33m!! %s\033[0m\n' "$1"; }
@@ -65,22 +66,6 @@ if command -v kubectl >/dev/null 2>&1 && command -v helm >/dev/null 2>&1 \
 else
   warn "Cluster ${CLUSTER_NAME} inacessível (ou kubectl/helm ausentes): pulando Ingress e LBC."
 fi
-
-# --- 2. Esvaziar o ECR -------------------------------------------------------
-# Rede de segurança: o módulo ECR tem force_delete=true, mas state antigo não.
-log "Esvaziando os repositórios ECR"
-
-for repo in ${ECR_REPOS}; do
-  ids="$(aws ecr list-images --region "${REGION}" --repository-name "${repo}" \
-    --query 'imageIds[*]' --output json 2>/dev/null || echo '[]')"
-  if [ -z "${ids}" ] || [ "${ids}" = "[]" ]; then
-    echo "${repo}: vazio ou inexistente."
-  else
-    aws ecr batch-delete-image --region "${REGION}" --repository-name "${repo}" \
-      --image-ids "${ids}" >/dev/null
-    echo "${repo}: imagens removidas."
-  fi
-done
 
 # --- 3. Destroy pos_tech_fiap_lambda_terraform -------------------------------
 log "Destroy: pos_tech_fiap_lambda_terraform"

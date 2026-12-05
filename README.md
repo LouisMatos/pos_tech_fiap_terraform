@@ -32,8 +32,10 @@ export AWS_DEFAULT_REGION=us-east-1
 export AWS_BUDGET_EMAIL=<seu-email>              # opcional: sem ele o budget de US$50/mês não é criado
 ./scripts/deploy-dev-fresh-account.sh --yes      # infra: VPC, EKS, RDS, DynamoDB, Lambda, API Gateway, LBC
 ./scripts/deploy-services-dev.sh                 # build arm64, secrets, RabbitMQ, 3 serviços, smoke
-echo destroy | ./scripts/destroy-dev-fresh-account.sh   # apaga tudo, inclusive dados das RDS e do Mongo
+echo destroy | ./scripts/destroy-dev-fresh-account.sh   # apaga o dev, inclusive dados das RDS e do Mongo
 ```
+
+- `account/` guarda o que é único por conta e compartilhado por dev/hom/prod: repos ECR, OIDC do GitHub e roles `github-actions-*`. O deploy do dev aplica esse stack; o destroy do dev não toca nele. Para apagar: `cd account && terraform destroy`.
 
 - Pré-requisitos: `terraform`, `aws`, `kubectl`, `helm`, `docker buildx` (Docker Desktop aberto), `jq`, `gh` autenticado. GNU sed/grep não são mais necessários.
 - `envs/dev.tfvars` é ignorado pelo git (`*.tfvars`): nodes `t4g.small` (arm64), `enable_mq=false`, `enable_documentdb=false`, nodes numa AZ só. RabbitMQ e MongoDB rodam no cluster.

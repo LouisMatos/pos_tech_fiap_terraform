@@ -107,9 +107,3 @@ output "mq_shared_secret_arn" {
   description = "ARN do secret AWS Secrets Manager pra Amazon MQ"
   value       = one(module.mq_shared[*].secret_arn)
 }
-
-# ECR repository URLs
-output "ecr_repository_urls" {
-  description = "URLs de todos os repositórios ECR (mapa: jlapp-pedido, jlapp-pagamento, jlapp-producao, jlapp-monolith)"
-  value       = module.ecr.repository_urls
-}

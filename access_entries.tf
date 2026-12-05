@@ -1,4 +1,4 @@
-# As roles github-actions-* (modules/github_oidc) tem permissao IAM pra
+# As roles github-actions-* (account/, modules/github_oidc) tem permissao IAM pra
 # "eks:DescribeCluster" (via AmazonEKSClusterPolicy), o que basta pro
 # `aws eks update-kubeconfig` funcionar. Mas sem access entry o `kubectl`
 # do workflow retorna Unauthorized - autenticacao IAM != autorizacao RBAC.
@@ -11,10 +11,16 @@ locals {
   ]
 }
 
+# Roles de CI vivem no stack account/ (uma por conta, compartilhadas pelos envs).
+data "aws_iam_role" "github_actions" {
+  for_each = toset(concat(local.service_repos, ["pos_tech_fiap_terraform"]))
+  name     = "github-actions-${each.key}"
+}
+
 resource "aws_eks_access_entry" "service_repos" {
   for_each      = toset(local.service_repos)
   cluster_name  = module.master.eks_cluster.name
-  principal_arn = module.github_oidc.role_arns[each.key]
+  principal_arn = data.aws_iam_role.github_actions[each.key].arn
 }
 
 # principal_arn vem do entry (dependência implícita): sem isso a association
@@ -54,7 +60,7 @@ resource "aws_eks_access_policy_association" "operators_admin" {
 
 resource "aws_eks_access_entry" "terraform_repo" {
   cluster_name  = module.master.eks_cluster.name
-  principal_arn = module.github_oidc.role_arns["pos_tech_fiap_terraform"]
+  principal_arn = data.aws_iam_role.github_actions["pos_tech_fiap_terraform"].arn
 }
 
 resource "aws_eks_access_policy_association" "terraform_repo_admin" {
