@@ -16,6 +16,8 @@ module "master" {
   cluster_vpc       = module.network.cluster_vpc
   private_subnet_1a = module.network.private_subnet_1a
   private_subnet_1c = module.network.private_subnet_1c
+
+  public_access_cidrs = var.eks_public_access_cidrs
 }
 
 module "nodes" {

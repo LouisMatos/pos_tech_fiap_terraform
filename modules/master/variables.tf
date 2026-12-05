@@ -11,3 +11,7 @@ variable "private_subnet_1a" {}
 variable "private_subnet_1c" {}
 
 
+
+variable "public_access_cidrs" {
+  type = list(string)
+}

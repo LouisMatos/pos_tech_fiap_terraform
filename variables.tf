@@ -109,3 +109,9 @@ variable "coredns_replicas" {
   type        = number
   default     = 2
 }
+
+variable "eks_public_access_cidrs" {
+  description = "CIDRs que alcancam o endpoint publico do EKS. 0.0.0.0/0 porque runners hospedados do GitHub nao tem IP fixo; restrinja ao IP do operador se o deploy for so local."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}

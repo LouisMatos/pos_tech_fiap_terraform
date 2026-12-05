@@ -15,6 +15,12 @@ resource "aws_eks_cluster" "eks_cluster" {
       var.private_subnet_1c.id
     ]
 
+    # Nodes falam com a API pelo endpoint privado (sem passar pela NAT: NAT
+    # instance caindo nao deixa node NotReady). O publico continua para kubectl
+    # local e GitHub Actions (runners hospedados nao tem IP fixo).
+    endpoint_private_access = true
+    endpoint_public_access  = true
+    public_access_cidrs     = var.public_access_cidrs
   }
 
   # Explicito: sem isso a API do EKS tenta habilitar Auto Mode por
