@@ -98,6 +98,9 @@ locals {
     Statement = [
       { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"], Resource = format(local.arn, "dynamodb", "table/postechfiap-tfstate-lock") },
       { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = local.secret.jlapp },
+      # ReadOnlyAccess le itens do DynamoDB; o plan so precisa de DescribeTable.
+      # Customers-* guarda PII (CPF, nome, email).
+      { Effect = "Deny", Action = ["dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:GetRecords"], Resource = format(local.arn, "dynamodb", "table/Customers-*") },
     ]
   })
   read_only = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
