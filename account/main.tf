@@ -1,6 +1,7 @@
 # Recursos unicos por conta AWS, compartilhados por dev/hom/prod: repos ECR,
-# provider OIDC do GitHub e roles github-actions-*. Ficam fora do stack de
-# ambiente para hom/prod nao colidirem com o dev e para o destroy do dev nao
+# provider OIDC do GitHub, roles github-actions-* e a role de logs do API
+# Gateway. Ficam fora do stack de ambiente para hom/prod nao colidirem com o
+# dev e para o destroy do dev nao
 # apagar imagens nem roles de CI. A role de CI do repo terraform tambem nao
 # consegue alterar a propria permissao, porque o CI so aplica o stack de ambiente.
 #
@@ -55,6 +56,33 @@ module "github_oidc" {
     "pos_tech_fiap_db"               = { policy_arns = ["arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess", "arn:aws:iam::aws:policy/SecretsManagerReadWrite"] }
     "pos_tech_fiap_lambda_terraform" = { policy_arns = ["arn:aws:iam::aws:policy/AWSLambda_FullAccess", "arn:aws:iam::aws:policy/AmazonAPIGatewayAdministrator", "arn:aws:iam::aws:policy/IAMFullAccess", "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser", "arn:aws:iam::aws:policy/AWSKeyManagementServicePowerUser"] }
   }
+}
+
+# Role de CloudWatch das configuracoes do API Gateway: e por conta/regiao e
+# exigida pelo access log do stage (pos_tech_fiap_lambda_terraform).
+data "aws_iam_policy_document" "apigw_assume" {
+  statement {
+    actions = ["sts:AssumeRole"]
+    principals {
+      type        = "Service"
+      identifiers = ["apigateway.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "apigw_cloudwatch" {
+  name               = "apigateway-cloudwatch-logs"
+  assume_role_policy = data.aws_iam_policy_document.apigw_assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "apigw_cloudwatch" {
+  role       = aws_iam_role.apigw_cloudwatch.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
+}
+
+resource "aws_api_gateway_account" "this" {
+  cloudwatch_role_arn = aws_iam_role.apigw_cloudwatch.arn
+  depends_on          = [aws_iam_role_policy_attachment.apigw_cloudwatch]
 }
 
 output "ecr_repository_urls" {

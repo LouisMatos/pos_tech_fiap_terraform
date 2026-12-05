@@ -18,7 +18,10 @@ kind: IngressClassParams
 metadata:
   name: alb-jlapp-cfg
 spec:
-  scheme: internet-facing
+  # internal: so o VPC Link v2 do API Gateway alcanca o ALB (autenticacao na
+  # borda, docs/ai/specs/f2-auth-api-gateway.md). Trocar o scheme recria o ALB
+  # (ARN novo): o deploy dos servicos reaplica o lambda_terraform com o ARN.
+  scheme: internal
   ipAddressType: ipv4
   group:
     name: jlapp
@@ -26,7 +29,7 @@ spec:
   # do chart aws-load-balancer-controller 1.13.0 (app v2.13.0). ALB fica com
   # nome auto-gerado (k8s-jlapp-...). Nome fixo so voltaria com CRD mais nova.
   inboundCIDRs:
-    - 0.0.0.0/0
+    - 10.0.0.0/16 # CIDR da VPC (modules/network/vpc.tf)
   tags:
     - key: Project
       value: jlapp

@@ -4,7 +4,8 @@
 # scripts/outputs-dev.json).
 #
 # Etapas: build/push das imagens -> secrets k8s -> RabbitMQ -> overlay dev de cada
-# serviço (cópia temporária, o repo não é alterado) -> rollout -> ALB -> smoke.
+# serviço (cópia temporária, o repo não é alterado) -> rollout -> ALB interno ->
+# rotas do API Gateway (lambda_terraform com o ARN do ALB) -> smoke pelo API Gateway.
 #
 # Uso:
 #   ./scripts/deploy-services-dev.sh
@@ -21,6 +22,7 @@ REGION="${AWS_DEFAULT_REGION}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TERRAFORM_REPO="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORKSPACE="$(cd "${TERRAFORM_REPO}/.." && pwd)"
+LAMBDA_TF_REPO="${WORKSPACE}/pos_tech_fiap_lambda_terraform"
 OUTPUTS_FILE="${SCRIPT_DIR}/outputs-dev.json"
 IMAGE_PLATFORM="${IMAGE_PLATFORM:-linux/arm64}"
 ENVIRONMENT=dev
@@ -40,7 +42,7 @@ trap 'rm -rf "${TMP_ROOT}"' EXIT
 # --- 1. Preflight -----------------------------------------------------------
 log "Preflight"
 
-for tool in aws kubectl docker jq openssl curl git; do
+for tool in aws kubectl docker jq openssl curl git terraform; do
   command -v "${tool}" >/dev/null 2>&1 || die "${tool} não encontrado."
 done
 [ -f "${OUTPUTS_FILE}" ] || die "${OUTPUTS_FILE} não existe. Rode scripts/deploy-dev-fresh-account.sh primeiro."
@@ -48,7 +50,6 @@ done
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)" || die "Credenciais AWS inválidas."
 ECR_REGISTRY="${ACCOUNT_ID}.dkr.ecr.${REGION}.amazonaws.com"
 CLUSTER_NAME="$(jq -r '.terraform.eks_cluster_name.value' "${OUTPUTS_FILE}")"
-API_URL="$(jq -r '.lambda_terraform.main_url.value // empty' "${OUTPUTS_FILE}")"
 
 aws eks update-kubeconfig --region "${REGION}" --name "${CLUSTER_NAME}" >/dev/null
 echo "Conta ${ACCOUNT_ID}, cluster ${CLUSTER_NAME}, plataforma ${IMAGE_PLATFORM}"
@@ -127,6 +128,11 @@ apply_secret mongo-creds --from-literal=username="${MONGO_USER}" --from-literal=
 apply_secret pagamento-db-secret \
   --from-literal=uri="mongodb://${MONGO_USER}:${MONGO_PASS}@mongodb-0.mongodb.${NAMESPACE}.svc.cluster.local:27017/jlapp-pagamento?authSource=admin"
 
+# Webhook do pagamento: segredo do HMAC gerado pelo Terraform (webhook.tf).
+WEBHOOK_SECRET="$(aws secretsmanager get-secret-value --region "${REGION}" \
+  --secret-id "jlapp-webhook-secret-${ENVIRONMENT}" --query SecretString --output text)"
+apply_secret pagamento-webhook-secret --from-literal=secret="${WEBHOOK_SECRET}"
+
 # --- 4. RabbitMQ ---------------------------------------------------------------
 log "RabbitMQ (StatefulSet)"
 
@@ -171,7 +177,7 @@ done
 # --- 6. Hostname do ALB (polling) --------------------------------------------------
 # Não usar 'kubectl wait' em condition do Ingress: o LBC 2.13 não seta a condição
 # Programmed e o wait trava. O sinal confiável é o hostname em .status.loadBalancer.
-log "Aguardando o hostname do ALB (até 10 min)"
+log "Aguardando o hostname do ALB interno (até 10 min)"
 
 ALB_HOST=""
 for _ in $(seq 1 60); do
@@ -181,44 +187,69 @@ for _ in $(seq 1 60); do
   sleep 10
 done
 [ -n "${ALB_HOST}" ] || die "ALB sem hostname após 10 min (veja: kubectl describe ingress jlapp-pedido-ingress; logs do aws-load-balancer-controller)."
-echo "ALB: http://${ALB_HOST}"
+ALB_ARN="$(aws elbv2 describe-load-balancers --region "${REGION}" \
+  --query "LoadBalancers[?DNSName=='${ALB_HOST}'].LoadBalancerArn | [0]" --output text)"
+[ -n "${ALB_ARN}" ] && [ "${ALB_ARN}" != "None" ] || die "ARN do ALB ${ALB_HOST} não encontrado."
+echo "ALB interno: ${ALB_HOST}"
 
-# --- 7. Smoke ----------------------------------------------------------------------
+# --- 7. Rotas /api/v1/* no API Gateway ---------------------------------------------
+# O ALB é interno: de fora só se chega pelo API Gateway (VPC Link v2). O
+# *.auto.tfvars é lido por qualquer apply seguinte (inclusive reexecução do
+# deploy-dev-fresh-account.sh), então as rotas não somem; o destroy apaga o arquivo.
+log "API Gateway: rotas dos serviços via VPC Link v2"
+
+cat >"${LAMBDA_TF_REPO}/alb.auto.tfvars" <<EOF
+# Gerado por pos_tech_fiap_terraform/scripts/deploy-services-dev.sh
+alb_arn      = "${ALB_ARN}"
+alb_dns_name = "${ALB_HOST}"
+EOF
+(cd "${LAMBDA_TF_REPO}" \
+  && terraform init -input=false >/dev/null \
+  && terraform apply -input=false -auto-approve -var-file="envs/${ENVIRONMENT}.tfvars")
+API_URL="$(terraform -chdir="${LAMBDA_TF_REPO}" output -raw main_url)"
+STAFF_KEY="$(terraform -chdir="${LAMBDA_TF_REPO}" output -raw staff_api_key)"
+
+# --- 8. Smoke (pelo API Gateway) ------------------------------------------------------
 log "Smoke test"
 
-# O DNS e o registro dos targets demoram um pouco depois do hostname aparecer:
-# tenta por até ~5 min.
-smoke() { # método, url, [corpo json]
-  local method="$1" url="$2" body="${3:-}" code=000
+# DNS do ALB, registro dos targets e VPC Link demoram um pouco: tenta por até
+# ~5 min até o código esperado.
+smoke() { # código esperado, método, url, [args extras do curl...]
+  local expected="$1" method="$2" url="$3" code=000
+  shift 3
   for _ in $(seq 1 30); do
-    if [ -n "${body}" ]; then
-      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X "${method}" \
-        -H 'Content-Type: application/json' -d "${body}" "${url}" || true)"
-    else
-      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X "${method}" "${url}" || true)"
-    fi
-    [ "${code}" = "200" ] && break
+    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X "${method}" "$@" "${url}" || true)"
+    [ "${code}" = "${expected}" ] && break
     sleep 10
   done
-  echo "${method} ${url} -> HTTP ${code}"
-  [ "${code}" = "200" ]
+  echo "${method} ${url} -> HTTP ${code} (esperado ${expected})"
+  [ "${code}" = "${expected}" ]
 }
 
 SMOKE_FAILED=0
-smoke GET "http://${ALB_HOST}/api/v1/produtos" || SMOKE_FAILED=1
-# producao não tem GET sem parâmetro (só /api/v1/producao/{numero_pedido}): a
-# readiness dele já foi checada no rollout e no healthcheck do ALB; o fluxo
-# pedido -> pagamento -> producao é validado no G3.
-if [ -n "${API_URL}" ]; then
-  smoke POST "${API_URL}/jwt" "{\"cpf\":\"${SMOKE_CPF}\"}" || SMOKE_FAILED=1
-else
-  warn "main_url do API Gateway ausente em ${OUTPUTS_FILE}: smoke do /jwt pulado."
-  SMOKE_FAILED=1
-fi
+JSON_HEADER=(-H 'Content-Type: application/json')
+TOKEN="$(curl -s --max-time 15 -X POST "${JSON_HEADER[@]}" -d "{\"cpf\":\"${SMOKE_CPF}\"}" \
+  "${API_URL}/jwt" | jq -r '.token // empty')"
+[ -n "${TOKEN}" ] || { warn "POST /jwt não devolveu token."; SMOKE_FAILED=1; }
+
+# Totem (JWT), staff (API key) e o que a borda tem que barrar.
+smoke 200 GET "${API_URL}/api/v1/produtos" -H "Authorization: Bearer ${TOKEN}" || SMOKE_FAILED=1
+smoke 401 GET "${API_URL}/api/v1/produtos" || SMOKE_FAILED=1
+smoke 200 GET "${API_URL}/api/v1/pedidos" -H "x-api-key: ${STAFF_KEY}" || SMOKE_FAILED=1
+smoke 403 GET "${API_URL}/api/v1/pedidos" -H "Authorization: Bearer ${TOKEN}" || SMOKE_FAILED=1
+
+# Webhook: evento que o pagamento aceita e ignora (tipo_evento desconhecido), assinado
+# com o HMAC; sem assinatura o próprio serviço devolve 401.
+WEBHOOK_BODY='{"id_notificacao":"smoke","tipo_evento":"smoke_test","data_evento":"","id_webhook":"smoke","data":{}}'
+SIG="$(printf '%s' "${WEBHOOK_BODY}" | openssl dgst -sha256 -hmac "${WEBHOOK_SECRET}" | awk '{print $NF}')"
+smoke 202 POST "${API_URL}/api/v1/webhook" "${JSON_HEADER[@]}" -H "X-Webhook-Signature: ${SIG}" \
+  -d "${WEBHOOK_BODY}" || SMOKE_FAILED=1
+smoke 401 POST "${API_URL}/api/v1/webhook" "${JSON_HEADER[@]}" -d "${WEBHOOK_BODY}" || SMOKE_FAILED=1
 
 log "Deploy dos serviços concluído (smoke rc=${SMOKE_FAILED})"
-echo "ALB        : http://${ALB_HOST}"
-echo "API Gateway: ${API_URL:-UNKNOWN}"
+echo "API Gateway: ${API_URL}"
+echo "ALB interno: ${ALB_HOST} (só de dentro da VPC)"
+echo "API key    : terraform -chdir=${LAMBDA_TF_REPO} output -raw staff_api_key"
 echo "Imagens    : $(for svc in ${SERVICES}; do printf '%s:%s ' "${svc}" "$(cat "${TMP_ROOT}/${svc}.tag")"; done)"
 echo "Quando terminar: ./scripts/destroy-dev-fresh-account.sh"
 exit "${SMOKE_FAILED}"
