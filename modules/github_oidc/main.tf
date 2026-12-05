@@ -27,14 +27,19 @@ data "aws_iam_policy_document" "assume_role" {
       values   = ["sts.amazonaws.com"]
     }
 
-    # Restrito ao repo especifico e apenas a branches GitFlow (develop, release/*, master)
+    # Restrito ao repo especifico. Job sem `environment:` manda sub com o ref
+    # (so branches GitFlow); job com `environment:` manda sub com o nome do
+    # environment, cuja protecao (reviewers/branches) e configurada no GitHub.
     condition {
       test     = "StringLike"
       variable = "token.actions.githubusercontent.com:sub"
       values = [
         "repo:${var.github_org}/${each.key}:ref:refs/heads/develop",
         "repo:${var.github_org}/${each.key}:ref:refs/heads/release/*",
-        "repo:${var.github_org}/${each.key}:ref:refs/heads/master"
+        "repo:${var.github_org}/${each.key}:ref:refs/heads/master",
+        "repo:${var.github_org}/${each.key}:environment:dev",
+        "repo:${var.github_org}/${each.key}:environment:hom",
+        "repo:${var.github_org}/${each.key}:environment:prod"
       ]
     }
   }

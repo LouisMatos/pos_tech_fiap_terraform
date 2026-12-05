@@ -29,3 +29,8 @@ variable "enable_secrets_access" {
   type    = bool
   default = true
 }
+
+variable "cluster_name" {
+  description = "Nome do cluster (unico por env) - sufixo da role, pra dev/hom/prod coexistirem na mesma conta"
+  type        = string
+}

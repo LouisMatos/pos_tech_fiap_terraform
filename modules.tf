@@ -125,6 +125,7 @@ module "irsa_pedido" {
   source = "./modules/irsa"
 
   service_name      = "pedido"
+  cluster_name      = var.cluster_name
   oidc_provider_arn = module.master.oidc_provider_arn
   oidc_provider_url = module.master.oidc_provider_url
   secret_arns       = compact([module.rds_pedido.secret_arn, one(module.mq_shared[*].secret_arn)])
@@ -134,6 +135,7 @@ module "irsa_pagamento" {
   source = "./modules/irsa"
 
   service_name          = "pagamento"
+  cluster_name          = var.cluster_name
   oidc_provider_arn     = module.master.oidc_provider_arn
   oidc_provider_url     = module.master.oidc_provider_url
   secret_arns           = compact([one(module.documentdb_pagamento[*].secret_arn), one(module.mq_shared[*].secret_arn)])
@@ -144,6 +146,7 @@ module "irsa_producao" {
   source = "./modules/irsa"
 
   service_name      = "producao"
+  cluster_name      = var.cluster_name
   oidc_provider_arn = module.master.oidc_provider_arn
   oidc_provider_url = module.master.oidc_provider_url
   secret_arns       = compact([module.rds_producao.secret_arn, one(module.mq_shared[*].secret_arn)])

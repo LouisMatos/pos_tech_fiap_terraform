@@ -59,7 +59,9 @@ resource "aws_secretsmanager_secret" "this" {
 resource "aws_secretsmanager_secret_version" "this" {
   secret_id = aws_secretsmanager_secret.this.id
   secret_string = jsonencode({
-    host     = replace(aws_mq_broker.this.instances[0].endpoints[0], "amqps://", "")
+    # endpoint vem como amqps://<host>:5671; os workflows leem host e port separados
+    host     = split(":", trimprefix(aws_mq_broker.this.instances[0].endpoints[0], "amqps://"))[0]
+    port     = split(":", trimprefix(aws_mq_broker.this.instances[0].endpoints[0], "amqps://"))[1]
     username = var.username
     password = random_password.this.result
   })
