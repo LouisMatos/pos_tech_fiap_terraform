@@ -42,19 +42,80 @@ module "ecr" {
   source = "../modules/ecr"
 }
 
+data "aws_caller_identity" "this" {}
+
+# Permissoes de CI montadas a partir das chamadas AWS reais de cada workflow
+# (nada de *FullAccess/IAMFullAccess). Repos de infra so fazem plan: apply e
+# destroy sao manuais, da maquina do operador (decisao 2026-12-05).
+locals {
+  account = data.aws_caller_identity.this.account_id
+  arn     = "arn:aws:%s:${var.aws_region}:${local.account}:%s"
+
+  # Secret ARN termina com sufixo aleatorio: nome + "-*"
+  secret = { for k, nome in {
+    mq           = "jlapp-cluster-*-mq-mq-credentials"
+    pedido       = "jlapp-cluster-*-pedido-db-credentials"
+    producao     = "jlapp-cluster-*-producao-db-credentials"
+    pagamento_db = "jlapp-cluster-*-pagamento-db-credentials"
+    webhook      = "jlapp-webhook-secret-*"
+    jlapp        = "jlapp-*"
+  } : k => format(local.arn, "secretsmanager", "secret:${nome}-*") }
+
+  ecr_push_actions = [
+    "ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:CompleteLayerUpload",
+    "ecr:DescribeImages", "ecr:GetDownloadUrlForLayer", "ecr:InitiateLayerUpload",
+    "ecr:PutImage", "ecr:UploadLayerPart",
+  ]
+
+  # Build/push da propria imagem + kubeconfig + secrets que o deploy sincroniza
+  servico = { for svc, secrets in {
+    pedido    = [local.secret.pedido, local.secret.mq]
+    pagamento = [local.secret.pagamento_db, local.secret.mq, local.secret.webhook]
+    producao  = [local.secret.producao, local.secret.mq]
+    } : svc => jsonencode({
+      Version = "2012-10-17"
+      Statement = [
+        { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
+        { Effect = "Allow", Action = local.ecr_push_actions, Resource = format(local.arn, "ecr", "repository/jlapp-${svc}") },
+        { Effect = "Allow", Action = ["eks:DescribeCluster"], Resource = format(local.arn, "eks", "cluster/jlapp-cluster-*") },
+        { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = secrets },
+      ]
+  }) }
+
+  lambda = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
+      { Effect = "Allow", Action = local.ecr_push_actions, Resource = format(local.arn, "ecr", "repository/jlapp-lambda") },
+      { Effect = "Allow", Action = ["lambda:UpdateFunctionCode", "lambda:GetFunction", "lambda:GetFunctionConfiguration"], Resource = format(local.arn, "lambda", "function:jlapp-lambda-cliente-*") },
+    ]
+  })
+
+  # Plan: ReadOnlyAccess + lock do state + leitura dos secrets (o refresh de
+  # aws_secretsmanager_secret_version le o valor). Nenhuma escrita na conta.
+  plan_only = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:DeleteItem"], Resource = format(local.arn, "dynamodb", "table/postechfiap-tfstate-lock") },
+      { Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = local.secret.jlapp },
+    ]
+  })
+  read_only = ["arn:aws:iam::aws:policy/ReadOnlyAccess"]
+}
+
 module "github_oidc" {
   source = "../modules/github_oidc"
 
   github_org = var.github_org
 
   repos = {
-    "pos_tech_fiap_pedido"           = { policy_arns = ["arn:aws:iam::aws:policy/AmazonEKSClusterPolicy", "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser"] }
-    "pos_tech_fiap_pagamento"        = { policy_arns = ["arn:aws:iam::aws:policy/AmazonEKSClusterPolicy", "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser"] }
-    "pos_tech_fiap_producao"         = { policy_arns = ["arn:aws:iam::aws:policy/AmazonEKSClusterPolicy", "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser"] }
-    "pos_tech_fiap_lambda"           = { policy_arns = ["arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser", "arn:aws:iam::aws:policy/AWSLambda_FullAccess"] }
-    "pos_tech_fiap_terraform"        = { policy_arns = ["arn:aws:iam::aws:policy/AWSCloudFormationFullAccess", "arn:aws:iam::aws:policy/AmazonEC2FullAccess", "arn:aws:iam::aws:policy/AmazonRDSFullAccess", "arn:aws:iam::aws:policy/AmazonVPCFullAccess", "arn:aws:iam::aws:policy/IAMFullAccess", "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser", "arn:aws:iam::aws:policy/AWSKeyManagementServicePowerUser"] }
-    "pos_tech_fiap_db"               = { policy_arns = ["arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess", "arn:aws:iam::aws:policy/SecretsManagerReadWrite"] }
-    "pos_tech_fiap_lambda_terraform" = { policy_arns = ["arn:aws:iam::aws:policy/AWSLambda_FullAccess", "arn:aws:iam::aws:policy/AmazonAPIGatewayAdministrator", "arn:aws:iam::aws:policy/IAMFullAccess", "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPowerUser", "arn:aws:iam::aws:policy/AWSKeyManagementServicePowerUser"] }
+    "pos_tech_fiap_pedido"           = { inline_policy = local.servico["pedido"] }
+    "pos_tech_fiap_pagamento"        = { inline_policy = local.servico["pagamento"] }
+    "pos_tech_fiap_producao"         = { inline_policy = local.servico["producao"] }
+    "pos_tech_fiap_lambda"           = { inline_policy = local.lambda }
+    "pos_tech_fiap_terraform"        = { policy_arns = local.read_only, inline_policy = local.plan_only }
+    "pos_tech_fiap_db"               = { policy_arns = local.read_only, inline_policy = local.plan_only }
+    "pos_tech_fiap_lambda_terraform" = { policy_arns = local.read_only, inline_policy = local.plan_only }
   }
 }
 

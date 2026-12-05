@@ -4,8 +4,9 @@ variable "github_org" {
 }
 
 variable "repos" {
-  description = "Mapa nome-do-repo => permissoes IAM necessarias para o workflow (lista de policy ARNs gerenciadas ou inline - aqui usamos policy ARNs gerenciadas por simplicidade)"
+  description = "Mapa nome-do-repo => permissoes IAM do workflow: policy ARNs gerenciadas e/ou uma policy inline (JSON) escopada ao que o workflow chama"
   type = map(object({
-    policy_arns = list(string)
+    policy_arns   = optional(list(string), [])
+    inline_policy = optional(string)
   }))
 }

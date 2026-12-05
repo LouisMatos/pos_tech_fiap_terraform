@@ -62,3 +62,11 @@ resource "aws_iam_role_policy_attachment" "this" {
   role       = aws_iam_role.this[each.value.repo].name
   policy_arn = each.value.arn
 }
+
+resource "aws_iam_role_policy" "this" {
+  for_each = { for repo, cfg in var.repos : repo => cfg.inline_policy if cfg.inline_policy != null }
+
+  name   = "github-actions-${each.key}"
+  role   = aws_iam_role.this[each.key].id
+  policy = each.value
+}

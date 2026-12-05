@@ -1,5 +1,5 @@
 # As roles github-actions-* (account/, modules/github_oidc) tem permissao IAM pra
-# "eks:DescribeCluster" (via AmazonEKSClusterPolicy), o que basta pro
+# "eks:DescribeCluster" (policy inline em account/main.tf), o que basta pro
 # `aws eks update-kubeconfig` funcionar. Mas sem access entry o `kubectl`
 # do workflow retorna Unauthorized - autenticacao IAM != autorizacao RBAC.
 
