@@ -187,21 +187,18 @@ for _ in $(seq 1 60); do
   sleep 10
 done
 [ -n "${ALB_HOST}" ] || die "ALB sem hostname após 10 min (veja: kubectl describe ingress jlapp-pedido-ingress; logs do aws-load-balancer-controller)."
-ALB_ARN="$(aws elbv2 describe-load-balancers --region "${REGION}" \
-  --query "LoadBalancers[?DNSName=='${ALB_HOST}'].LoadBalancerArn | [0]" --output text)"
-[ -n "${ALB_ARN}" ] && [ "${ALB_ARN}" != "None" ] || die "ARN do ALB ${ALB_HOST} não encontrado."
 echo "ALB interno: ${ALB_HOST}"
 
 # --- 7. Rotas /api/v1/* no API Gateway ---------------------------------------------
 # O ALB é interno: de fora só se chega pelo API Gateway (VPC Link v2). O
-# *.auto.tfvars é lido por qualquer apply seguinte (inclusive reexecução do
-# deploy-dev-fresh-account.sh), então as rotas não somem; o destroy apaga o arquivo.
+# lambda_terraform acha o ALB por tag; o *.auto.tfvars é lido por qualquer apply
+# seguinte (inclusive reexecução do deploy-dev-fresh-account.sh), então as rotas
+# não somem. O destroy apaga o arquivo.
 log "API Gateway: rotas dos serviços via VPC Link v2"
 
 cat >"${LAMBDA_TF_REPO}/alb.auto.tfvars" <<EOF
-# Gerado por pos_tech_fiap_terraform/scripts/deploy-services-dev.sh
-alb_arn      = "${ALB_ARN}"
-alb_dns_name = "${ALB_HOST}"
+# Gerado por pos_tech_fiap_terraform/scripts/deploy-services-dev.sh (ALB interno já existe)
+eks_routes_enabled = true
 EOF
 (cd "${LAMBDA_TF_REPO}" \
   && terraform init -input=false >/dev/null \

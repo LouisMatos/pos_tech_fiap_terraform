@@ -72,7 +72,7 @@ log "Destroy: pos_tech_fiap_lambda_terraform"
 cd "${LAMBDA_TF_REPO}"
 terraform init -input=false -reconfigure
 terraform destroy -var-file=envs/dev.tfvars -auto-approve
-# Gerado pelo deploy-services-dev.sh com o ARN do ALB, que já não existe
+# Gerado pelo deploy-services-dev.sh (liga as rotas do ALB, que já não existe)
 rm -f alb.auto.tfvars
 
 # --- 4. Destroy pos_tech_fiap_db ---------------------------------------------
