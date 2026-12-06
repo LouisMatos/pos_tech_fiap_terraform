@@ -30,8 +30,9 @@ resource "aws_security_group" "this" {
 
 # Familia do parameter group do engine/versao em uso (engine_version null = default da AWS)
 data "aws_rds_engine_version" "this" {
-  engine  = var.engine
-  version = var.engine_version
+  engine       = var.engine
+  version      = var.engine_version
+  default_only = true # com version null, pega a versão default (a mesma que a instância usa ao ser criada)
 }
 
 # Conexao sem TLS recusada no servidor (postgres: rds.force_ssl; mysql: require_secure_transport)

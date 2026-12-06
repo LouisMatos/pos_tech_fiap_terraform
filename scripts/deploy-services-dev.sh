@@ -12,6 +12,8 @@
 #
 # Variáveis de ambiente:
 #   IMAGE_PLATFORM  plataforma das imagens, default linux/arm64 (casar com node_ami_type)
+#   DEPLOY_MONOLITO 1 (default) sobe também o monólito, no fim; 0 pula. Falha do
+#                   monólito não derruba o resultado dos 3 serviços (rc próprio).
 
 set -euo pipefail
 
@@ -25,6 +27,7 @@ WORKSPACE="$(cd "${TERRAFORM_REPO}/.." && pwd)"
 LAMBDA_TF_REPO="${WORKSPACE}/pos_tech_fiap_lambda_terraform"
 OUTPUTS_FILE="${SCRIPT_DIR}/outputs-dev.json"
 IMAGE_PLATFORM="${IMAGE_PLATFORM:-linux/arm64}"
+DEPLOY_MONOLITO="${DEPLOY_MONOLITO:-1}"
 ENVIRONMENT=dev
 NAMESPACE=default
 SERVICES="pedido pagamento producao"
@@ -84,7 +87,9 @@ build_push() { # diretório do repo, repositório ECR, chave do arquivo de tag
 for svc in ${SERVICES}; do
   build_push "${WORKSPACE}/pos_tech_fiap_${svc}" "jlapp-${svc}" "${svc}"
 done
-build_push "${WORKSPACE}/pos_tech_fiap" "jlapp-monolith" "monolito"
+if [ "${DEPLOY_MONOLITO}" = "1" ]; then
+  build_push "${WORKSPACE}/pos_tech_fiap" "jlapp-monolith" "monolito"
+fi
 
 # --- 3. Secrets k8s -----------------------------------------------------------
 log "Secrets k8s"
@@ -180,29 +185,6 @@ for svc in ${SERVICES}; do
   kubectl rollout status "deployment/jlapp-${svc}-deployment" -n "${NAMESPACE}" --timeout=300s
 done
 
-# --- 5.1 Monólito (namespace monolito, Postgres próprio no cluster) ---------------
-log "Deploy: monólito"
-
-kubectl create namespace monolito --dry-run=client -o yaml | kubectl apply -f -
-# Senha gerada uma vez: regerar quebraria o Postgres já inicializado.
-kubectl get secret monolito-db-secret -n monolito >/dev/null 2>&1 \
-  || kubectl create secret generic monolito-db-secret -n monolito \
-    --from-literal=username=jlapp --from-literal=password="$(openssl rand -hex 16)"
-
-work="${TMP_ROOT}/monolito"
-mkdir -p "${work}"
-cp -R "${WORKSPACE}/pos_tech_fiap/k8s" "${work}/k8s"
-cat >>"${work}/k8s/overlays/${ENVIRONMENT}/kustomization.yaml" <<EOF
-
-images:
-  - name: jlapp-monolith
-    newName: ${ECR_REGISTRY}/jlapp-monolith
-    newTag: $(cat "${TMP_ROOT}/monolito.tag")
-EOF
-kubectl apply -k "${work}/k8s/overlays/${ENVIRONMENT}"
-kubectl rollout status statefulset/postgres -n monolito --timeout=300s
-kubectl rollout status deployment/jlapp-deployment -n monolito --timeout=300s
-
 # --- 6. Hostname do ALB (polling) --------------------------------------------------
 # Não usar 'kubectl wait' em condition do Ingress: o LBC 2.13 não seta a condição
 # Programmed e o wait trava. O sinal confiável é o hostname em .status.loadBalancer.
@@ -264,9 +246,6 @@ smoke 401 GET "${API_URL}/api/v1/produtos" || SMOKE_FAILED=1
 smoke 200 GET "${API_URL}/api/v1/pedidos" -H "x-api-key: ${STAFF_KEY}" || SMOKE_FAILED=1
 smoke 403 GET "${API_URL}/api/v1/pedidos" -H "Authorization: Bearer ${TOKEN}" || SMOKE_FAILED=1
 
-# Monólito: só por /legado/* com API key (Host monolito.jlapp.internal no ALB)
-smoke 200 GET "${API_URL}/legado/produtos" -H "x-api-key: ${STAFF_KEY}" || SMOKE_FAILED=1
-smoke 403 GET "${API_URL}/legado/produtos" || SMOKE_FAILED=1
 
 # Webhook: evento que o pagamento aceita e ignora (tipo_evento desconhecido), assinado
 # com o HMAC; sem assinatura o próprio serviço devolve 401.
@@ -276,7 +255,46 @@ smoke 202 POST "${API_URL}/api/v1/webhook" "${JSON_HEADER[@]}" -H "X-Webhook-Sig
   -d "${WEBHOOK_BODY}" || SMOKE_FAILED=1
 smoke 401 POST "${API_URL}/api/v1/webhook" "${JSON_HEADER[@]}" -d "${WEBHOOK_BODY}" || SMOKE_FAILED=1
 
-log "Deploy dos serviços concluído (smoke rc=${SMOKE_FAILED})"
+# --- 9. Monólito (opcional, por último) ------------------------------------------------
+# Por último e isolado: o dev já roda perto do limite de RAM. Se o monólito não
+# couber (Pending) ou falhar, os 3 serviços já foram validados acima.
+deploy_monolito() {
+  kubectl apply -f "${TERRAFORM_REPO}/k8s-bootstrap/namespace-monolito.yaml" || return 1
+  # Senha gerada uma vez: regerar quebraria o Postgres já inicializado.
+  kubectl get secret monolito-db-secret -n monolito >/dev/null 2>&1 \
+    || kubectl create secret generic monolito-db-secret -n monolito \
+      --from-literal=username=jlapp --from-literal=password="$(openssl rand -hex 16)" \
+    || return 1
+
+  local work="${TMP_ROOT}/monolito"
+  mkdir -p "${work}"
+  cp -R "${WORKSPACE}/pos_tech_fiap/k8s" "${work}/k8s"
+  cat >>"${work}/k8s/overlays/${ENVIRONMENT}/kustomization.yaml" <<EOF
+
+images:
+  - name: jlapp-monolith
+    newName: ${ECR_REGISTRY}/jlapp-monolith
+    newTag: $(cat "${TMP_ROOT}/monolito.tag")
+EOF
+  kubectl apply -k "${work}/k8s/overlays/${ENVIRONMENT}" \
+    && kubectl rollout status statefulset/postgres -n monolito --timeout=300s \
+    && kubectl rollout status deployment/jlapp-deployment -n monolito --timeout=300s \
+    && smoke 200 GET "${API_URL}/legado/produtos" -H "x-api-key: ${STAFF_KEY}" \
+    && smoke 403 GET "${API_URL}/legado/produtos"
+}
+
+MONOLITO_RC="pulado"
+if [ "${DEPLOY_MONOLITO}" = "1" ]; then
+  log "Deploy: monólito (namespace monolito)"
+  if deploy_monolito; then
+    MONOLITO_RC=0
+  else
+    MONOLITO_RC=1
+    warn "Monólito não subiu (Pending por memória? kubectl get pods -n monolito). Os 3 serviços seguem válidos."
+  fi
+fi
+
+log "Deploy dos serviços concluído (smoke rc=${SMOKE_FAILED}, monólito rc=${MONOLITO_RC})"
 echo "API Gateway: ${API_URL}"
 echo "ALB interno: ${ALB_HOST} (só de dentro da VPC)"
 echo "API key    : terraform -chdir=${LAMBDA_TF_REPO} output -raw staff_api_key"

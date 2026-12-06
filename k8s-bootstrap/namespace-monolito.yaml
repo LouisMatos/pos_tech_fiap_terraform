@@ -1,0 +1,7 @@
+# Namespace do monólito (repo pos_tech_fiap). Fica no bootstrap do cluster, aplicado
+# por admin: a role de CI do monólito só tem Edit dentro dele (access_entries.tf)
+# e não pode criar objetos de escopo de cluster.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monolito
