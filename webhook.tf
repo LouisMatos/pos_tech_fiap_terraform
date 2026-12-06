@@ -8,7 +8,7 @@ resource "random_password" "webhook" {
 
 resource "aws_secretsmanager_secret" "webhook" {
   name                    = "jlapp-webhook-secret-${local.environment}"
-  recovery_window_in_days = local.environment == "prod" ? 7 : 0
+  recovery_window_in_days = local.secret_recovery_days
   tags                    = local.tags
 }
 

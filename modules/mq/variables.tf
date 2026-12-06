@@ -38,3 +38,8 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "secret_recovery_days" {
+  type    = number
+  default = 0
+}

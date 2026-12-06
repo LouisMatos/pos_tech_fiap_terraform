@@ -23,6 +23,15 @@ resource "aws_eks_cluster" "eks_cluster" {
     public_access_cidrs     = var.public_access_cidrs
   }
 
+  # Secrets do Kubernetes (credenciais de banco/MQ/webhook) cifrados com KMS
+  # proprio, alem da criptografia padrao do etcd. Nao da para remover depois.
+  encryption_config {
+    provider {
+      key_arn = aws_kms_key.eks_secrets.arn
+    }
+    resources = ["secrets"]
+  }
+
   # Explicito: sem isso a API do EKS tenta habilitar Auto Mode por
   # default, que exige k8s >= 1.29 e usa um modelo de compute diferente
   # do managed node group provisionado em modules/nodes.
@@ -42,4 +51,15 @@ resource "aws_eks_cluster" "eks_cluster" {
     "kubernetes.io/cluster/${var.cluster_name}" = "shared"
   }
 
+}
+
+resource "aws_kms_key" "eks_secrets" {
+  description             = "${var.cluster_name} - envelope encryption dos Secrets do Kubernetes"
+  enable_key_rotation     = true
+  deletion_window_in_days = 7
+}
+
+resource "aws_kms_alias" "eks_secrets" {
+  name          = "alias/${var.cluster_name}-eks-secrets"
+  target_key_id = aws_kms_key.eks_secrets.key_id
 }

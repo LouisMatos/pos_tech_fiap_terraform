@@ -98,18 +98,19 @@ secret_value() { # nome, chave
 }
 
 # Bancos (RDS): credenciais vêm do Secrets Manager criado pelo Terraform.
-db_secret() { # serviço, esquema jdbc
-  local svc="$1" scheme="$2" json
+# As RDS recusam conexão sem TLS (parameter group): a URL pede TLS explicitamente.
+db_secret() { # serviço, esquema jdbc, parâmetro de TLS do driver
+  local svc="$1" scheme="$2" tls="$3" json
   json="$(aws secretsmanager get-secret-value --region "${REGION}" \
     --secret-id "jlapp-cluster-${ENVIRONMENT}-${svc}-db-credentials" \
     --query SecretString --output text)"
   apply_secret "${svc}-db-secret" \
-    --from-literal=url="jdbc:${scheme}://$(echo "${json}" | jq -r .host):$(echo "${json}" | jq -r .port)/$(echo "${json}" | jq -r .dbname)" \
+    --from-literal=url="jdbc:${scheme}://$(echo "${json}" | jq -r .host):$(echo "${json}" | jq -r .port)/$(echo "${json}" | jq -r .dbname)?${tls}" \
     --from-literal=username="$(echo "${json}" | jq -r .username)" \
     --from-literal=password="$(echo "${json}" | jq -r .password)"
 }
-db_secret pedido postgresql
-db_secret producao mysql
+db_secret pedido postgresql "sslmode=require"
+db_secret producao mysql "sslMode=REQUIRED"
 
 # RabbitMQ: senha gerada uma vez e reaproveitada (o broker já inicializou com ela).
 MQ_USER="jlapp"

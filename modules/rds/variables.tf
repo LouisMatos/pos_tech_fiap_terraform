@@ -62,3 +62,8 @@ variable "tags" {
 variable "backup_retention_days" {
   type = number
 }
+
+variable "secret_recovery_days" {
+  type    = number
+  default = 0
+}

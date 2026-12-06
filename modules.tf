@@ -34,7 +34,6 @@ module "nodes" {
 
   eks_cluster    = module.master.eks_cluster
   eks_cluster_sg = module.master.security_group
-  #  clb_sg         = module.nlb.security_group
 
   nodes_instances_sizes = var.nodes_instances_sizes
   node_ami_type         = var.node_ami_type
@@ -51,6 +50,7 @@ module "rds_pedido" {
   multi_az              = var.rds_multi_az
   deletion_protection   = var.rds_multi_az
   backup_retention_days = var.rds_backup_retention_days
+  secret_recovery_days  = local.secret_recovery_days
 
   cluster_vpc        = module.network.cluster_vpc
   private_subnet_ids = [module.network.private_subnet_1a.id, module.network.private_subnet_1c.id]
@@ -68,6 +68,7 @@ module "rds_producao" {
   multi_az              = var.rds_multi_az
   deletion_protection   = var.rds_multi_az
   backup_retention_days = var.rds_backup_retention_days
+  secret_recovery_days  = local.secret_recovery_days
 
   cluster_vpc        = module.network.cluster_vpc
   private_subnet_ids = [module.network.private_subnet_1a.id, module.network.private_subnet_1c.id]
@@ -87,6 +88,9 @@ module "documentdb_pagamento" {
   private_subnet_ids = [module.network.private_subnet_1a.id, module.network.private_subnet_1c.id]
   eks_sg_id          = module.master.eks_cluster.vpc_config[0].cluster_security_group_id
   tags               = merge(local.tags, { Name = "${var.cluster_name}-documentdb-pagamento" })
+
+  deletion_protection  = local.environment == "prod"
+  secret_recovery_days = local.secret_recovery_days
 }
 
 module "mq_shared" {
@@ -101,6 +105,8 @@ module "mq_shared" {
   private_subnet_ids = [module.network.private_subnet_1a.id, module.network.private_subnet_1c.id]
   eks_sg_id          = module.master.eks_cluster.vpc_config[0].cluster_security_group_id
   tags               = merge(local.tags, { Name = "${var.cluster_name}-mq" })
+
+  secret_recovery_days = local.secret_recovery_days
 }
 
 module "irsa_pedido" {
@@ -134,8 +140,6 @@ module "irsa_producao" {
   secret_arns       = compact([module.rds_producao.secret_arn, one(module.mq_shared[*].secret_arn)])
 }
 
-#module "nlb" {
-# source = "./modules/nlb"
 
 #  private_subnet_1a = module.network.private_subnet_1a
 #  private_subnet_1c = module.network.private_subnet_1c

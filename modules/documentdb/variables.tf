@@ -33,3 +33,13 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "deletion_protection" {
+  type    = bool
+  default = false
+}
+
+variable "secret_recovery_days" {
+  type    = number
+  default = 0
+}

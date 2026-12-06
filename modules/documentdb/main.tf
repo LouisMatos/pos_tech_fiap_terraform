@@ -32,14 +32,16 @@ resource "aws_security_group" "this" {
 }
 
 resource "aws_docdb_cluster" "this" {
-  cluster_identifier     = var.identifier
-  master_username        = var.username
-  master_password        = random_password.this.result
-  db_subnet_group_name   = aws_docdb_subnet_group.this.name
-  vpc_security_group_ids = [aws_security_group.this.id]
-  skip_final_snapshot    = true
-  storage_encrypted      = true
-  tags                   = var.tags
+  cluster_identifier        = var.identifier
+  master_username           = var.username
+  master_password           = random_password.this.result
+  db_subnet_group_name      = aws_docdb_subnet_group.this.name
+  vpc_security_group_ids    = [aws_security_group.this.id]
+  skip_final_snapshot       = !var.deletion_protection
+  final_snapshot_identifier = var.deletion_protection ? "${var.identifier}-final" : null
+  deletion_protection       = var.deletion_protection
+  storage_encrypted         = true
+  tags                      = var.tags
 }
 
 resource "aws_docdb_cluster_instance" "this" {
@@ -51,7 +53,7 @@ resource "aws_docdb_cluster_instance" "this" {
 
 resource "aws_secretsmanager_secret" "this" {
   name                    = "${var.identifier}-db-credentials"
-  recovery_window_in_days = 0 # destroy real, sem 30 dias de soft-delete - evita colisao de nome em destroy+redeploy de teste
+  recovery_window_in_days = var.secret_recovery_days # 0 no dev (destroy+redeploy com o mesmo nome)
 }
 
 resource "aws_secretsmanager_secret_version" "this" {
