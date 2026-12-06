@@ -58,3 +58,7 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "backup_retention_days" {
+  type = number
+}

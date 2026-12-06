@@ -1,6 +1,8 @@
 locals {
+  environment = trimprefix(var.cluster_name, "jlapp-cluster-")
+
   tags = {
-    Environment = "terraform-managed"
+    Environment = local.environment
     Project     = "pos-tech-fiap"
     ManagedBy   = "terraform"
   }

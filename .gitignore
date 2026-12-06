@@ -14,6 +14,9 @@ crash.*.log
 # control as they are data points which are potentially sensitive and subject 
 # to change depending on the environment.
 *.tfvars
+# hom/prod so tem tamanhos e nomes (sem segredo) e o CI faz plan com eles
+!envs/hom.tfvars
+!envs/prod.tfvars
 *.tfvars.json
 
 # Ignore override files as they are usually used to override resources locally and so

@@ -29,22 +29,24 @@ resource "aws_security_group" "this" {
 }
 
 resource "aws_db_instance" "this" {
-  identifier             = var.identifier
-  engine                 = var.engine
-  engine_version         = var.engine_version
-  instance_class         = var.instance_class
-  allocated_storage      = var.allocated_storage
-  multi_az               = var.multi_az
-  deletion_protection    = var.deletion_protection
-  db_name                = var.db_name
-  username               = var.username
-  password               = random_password.this.result
-  db_subnet_group_name   = aws_db_subnet_group.this.name
-  vpc_security_group_ids = [aws_security_group.this.id]
-  skip_final_snapshot    = !var.deletion_protection
-  publicly_accessible    = false
-  storage_encrypted      = true
-  tags                   = var.tags
+  identifier              = var.identifier
+  engine                  = var.engine
+  engine_version          = var.engine_version
+  instance_class          = var.instance_class
+  allocated_storage       = var.allocated_storage
+  storage_type            = "gp3" # mesmo preco do gp2 em 20 GiB, com 3000 IOPS de base
+  backup_retention_period = var.backup_retention_days
+  multi_az                = var.multi_az
+  deletion_protection     = var.deletion_protection
+  db_name                 = var.db_name
+  username                = var.username
+  password                = random_password.this.result
+  db_subnet_group_name    = aws_db_subnet_group.this.name
+  vpc_security_group_ids  = [aws_security_group.this.id]
+  skip_final_snapshot     = !var.deletion_protection
+  publicly_accessible     = false
+  storage_encrypted       = true
+  tags                    = var.tags
 }
 
 resource "aws_secretsmanager_secret" "this" {

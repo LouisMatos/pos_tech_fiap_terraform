@@ -18,7 +18,7 @@ resource "aws_nat_gateway" "nat" {
   }
 }
 
-# NAT Instance (EC2 t3.micro, ~$3-4/mes, sem HA gerenciada - so pra dev/teste) ---
+# NAT Instance (EC2 t4g.micro arm64, sem HA gerenciada - so pra dev/hom) ---
 data "aws_ami" "nat_instance" {
   count = var.nat_type == "instance" ? 1 : 0
 
@@ -27,7 +27,7 @@ data "aws_ami" "nat_instance" {
 
   filter {
     name   = "name"
-    values = ["al2023-ami-2023.*-x86_64"] # exclui minimal e ECS-optimized
+    values = ["al2023-ami-2023.*-arm64"] # exclui minimal e ECS-optimized
   }
 
   filter {
@@ -66,7 +66,7 @@ resource "aws_instance" "nat" {
   count = var.nat_type == "instance" ? 1 : 0
 
   ami                    = data.aws_ami.nat_instance[0].id
-  instance_type          = "t3.micro"
+  instance_type          = "t4g.micro"
   subnet_id              = aws_subnet.public_subnet_1a.id
   vpc_security_group_ids = [aws_security_group.nat_instance[0].id]
   source_dest_check      = false

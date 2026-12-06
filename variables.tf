@@ -16,7 +16,7 @@ variable "k8s_version" {
   # aws eks describe-cluster-versions --output table
   # 1.24 estava fora de standard support e cairia em extended support
   # (+$0.60/h/cluster, ~+$438/mes) - nao aplicar sem checar.
-  default = "1.31"
+  default = "1.35"
 }
 
 variable "nodes_instances_sizes" {
@@ -56,23 +56,6 @@ variable "mq_instance_type" {
 variable "mq_deployment_mode" {
   default = "SINGLE_INSTANCE"
 }
-
-variable "auto_scale_cpu" {
-  default = {
-    scale_up_threshold  = 80
-    scale_up_period     = 60
-    scale_up_evaluation = 2
-    scale_up_cooldown   = 300
-    scale_up_add        = 2
-
-    scale_down_threshold  = 40
-    scale_down_period     = 120
-    scale_down_evaluation = 2
-    scale_down_cooldown   = 300
-    scale_down_remove     = -1
-  }
-}
-
 
 variable "enable_mq" {
   description = "Cria o Amazon MQ. No dev e false: o RabbitMQ roda em StatefulSet (k8s-bootstrap/dev/rabbitmq.yaml)."
@@ -114,4 +97,10 @@ variable "eks_public_access_cidrs" {
   description = "CIDRs que alcancam o endpoint publico do EKS. 0.0.0.0/0 porque runners hospedados do GitHub nao tem IP fixo; restrinja ao IP do operador se o deploy for so local."
   type        = list(string)
   default     = ["0.0.0.0/0"]
+}
+
+variable "rds_backup_retention_days" {
+  description = "Dias de backup automatico das RDS (0 desliga). dev 1, prod maior."
+  type        = number
+  default     = 1
 }

@@ -33,8 +33,6 @@ spec:
   tags:
     - key: Project
       value: jlapp
-    - key: Environment
-      value: dev
   loadBalancerAttributes:
     - key: idle_timeout.timeout_seconds
       value: "60"

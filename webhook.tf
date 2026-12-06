@@ -1,10 +1,6 @@
 # Segredo do HMAC do webhook do pagamento (X-Webhook-Signature). O deploy do
 # pagamento (workflow e scripts/deploy-services-dev.sh) copia para o Secret k8s
 # pagamento-webhook-secret. Quem chama o webhook assina com o mesmo valor.
-locals {
-  environment = trimprefix(var.cluster_name, "jlapp-cluster-")
-}
-
 resource "random_password" "webhook" {
   length  = 48
   special = false

@@ -39,19 +39,18 @@ module "nodes" {
   nodes_instances_sizes = var.nodes_instances_sizes
   node_ami_type         = var.node_ami_type
   auto_scale_options    = var.auto_scale_options
-
-  auto_scale_cpu = var.auto_scale_cpu
 }
 
 module "rds_pedido" {
   source = "./modules/rds"
 
-  identifier          = "${var.cluster_name}-pedido"
-  engine              = "postgres"
-  db_name             = "pedido"
-  instance_class      = var.rds_instance_class
-  multi_az            = var.rds_multi_az
-  deletion_protection = var.rds_multi_az
+  identifier            = "${var.cluster_name}-pedido"
+  engine                = "postgres"
+  db_name               = "pedido"
+  instance_class        = var.rds_instance_class
+  multi_az              = var.rds_multi_az
+  deletion_protection   = var.rds_multi_az
+  backup_retention_days = var.rds_backup_retention_days
 
   cluster_vpc        = module.network.cluster_vpc
   private_subnet_ids = [module.network.private_subnet_1a.id, module.network.private_subnet_1c.id]
@@ -62,12 +61,13 @@ module "rds_pedido" {
 module "rds_producao" {
   source = "./modules/rds"
 
-  identifier          = "${var.cluster_name}-producao"
-  engine              = "mysql"
-  db_name             = "producao"
-  instance_class      = var.rds_instance_class
-  multi_az            = var.rds_multi_az
-  deletion_protection = var.rds_multi_az
+  identifier            = "${var.cluster_name}-producao"
+  engine                = "mysql"
+  db_name               = "producao"
+  instance_class        = var.rds_instance_class
+  multi_az              = var.rds_multi_az
+  deletion_protection   = var.rds_multi_az
+  backup_retention_days = var.rds_backup_retention_days
 
   cluster_vpc        = module.network.cluster_vpc
   private_subnet_ids = [module.network.private_subnet_1a.id, module.network.private_subnet_1c.id]

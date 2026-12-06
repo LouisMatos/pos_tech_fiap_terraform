@@ -7,6 +7,11 @@ variable "localstack_enabled" {
 provider "aws" {
   region = var.aws_region
 
+  # Cost Explorer separa dev/hom/prod pela tag Environment (ativar como cost allocation tag)
+  default_tags {
+    tags = local.tags
+  }
+
   access_key                  = var.localstack_enabled ? "test" : null
   secret_key                  = var.localstack_enabled ? "test" : null
   skip_credentials_validation = var.localstack_enabled
