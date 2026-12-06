@@ -60,8 +60,8 @@ log "Build e push das imagens (${IMAGE_PLATFORM})"
 aws ecr get-login-password --region "${REGION}" \
   | docker login --username AWS --password-stdin "${ECR_REGISTRY}"
 
-for svc in ${SERVICES}; do
-  repo="${WORKSPACE}/pos_tech_fiap_${svc}"
+build_push() { # diretório do repo, repositório ECR, chave do arquivo de tag
+  local repo="$1" image="$2" key="$3" tag
   [ -d "${repo}" ] || die "Repo ${repo} não encontrado."
 
   # Tag sha-<sha>. O ECR é IMMUTABLE: working tree sujo ganha sufixo -d<ts>,
@@ -70,16 +70,21 @@ for svc in ${SERVICES}; do
   if [ -n "$(git -C "${repo}" status --porcelain)" ]; then
     tag="${tag}-d$(date +%Y%m%d%H%M%S)"
   fi
-  echo "${tag}" >"${TMP_ROOT}/${svc}.tag"
+  echo "${tag}" >"${TMP_ROOT}/${key}.tag"
 
-  if aws ecr describe-images --region "${REGION}" --repository-name "jlapp-${svc}" \
+  if aws ecr describe-images --region "${REGION}" --repository-name "${image}" \
     --image-ids "imageTag=${tag}" >/dev/null 2>&1; then
-    echo "jlapp-${svc}:${tag} já existe no ECR, pulando build."
+    echo "${image}:${tag} já existe no ECR, pulando build."
   else
     docker buildx build --platform "${IMAGE_PLATFORM}" \
-      -t "${ECR_REGISTRY}/jlapp-${svc}:${tag}" --push "${repo}"
+      -t "${ECR_REGISTRY}/${image}:${tag}" --push "${repo}"
   fi
+}
+
+for svc in ${SERVICES}; do
+  build_push "${WORKSPACE}/pos_tech_fiap_${svc}" "jlapp-${svc}" "${svc}"
 done
+build_push "${WORKSPACE}/pos_tech_fiap" "jlapp-monolith" "monolito"
 
 # --- 3. Secrets k8s -----------------------------------------------------------
 log "Secrets k8s"
@@ -175,6 +180,29 @@ for svc in ${SERVICES}; do
   kubectl rollout status "deployment/jlapp-${svc}-deployment" -n "${NAMESPACE}" --timeout=300s
 done
 
+# --- 5.1 Monólito (namespace monolito, Postgres próprio no cluster) ---------------
+log "Deploy: monólito"
+
+kubectl create namespace monolito --dry-run=client -o yaml | kubectl apply -f -
+# Senha gerada uma vez: regerar quebraria o Postgres já inicializado.
+kubectl get secret monolito-db-secret -n monolito >/dev/null 2>&1 \
+  || kubectl create secret generic monolito-db-secret -n monolito \
+    --from-literal=username=jlapp --from-literal=password="$(openssl rand -hex 16)"
+
+work="${TMP_ROOT}/monolito"
+mkdir -p "${work}"
+cp -R "${WORKSPACE}/pos_tech_fiap/k8s" "${work}/k8s"
+cat >>"${work}/k8s/overlays/${ENVIRONMENT}/kustomization.yaml" <<EOF
+
+images:
+  - name: jlapp-monolith
+    newName: ${ECR_REGISTRY}/jlapp-monolith
+    newTag: $(cat "${TMP_ROOT}/monolito.tag")
+EOF
+kubectl apply -k "${work}/k8s/overlays/${ENVIRONMENT}"
+kubectl rollout status statefulset/postgres -n monolito --timeout=300s
+kubectl rollout status deployment/jlapp-deployment -n monolito --timeout=300s
+
 # --- 6. Hostname do ALB (polling) --------------------------------------------------
 # Não usar 'kubectl wait' em condition do Ingress: o LBC 2.13 não seta a condição
 # Programmed e o wait trava. O sinal confiável é o hostname em .status.loadBalancer.
@@ -235,6 +263,10 @@ smoke 200 GET "${API_URL}/api/v1/produtos" -H "Authorization: Bearer ${TOKEN}" |
 smoke 401 GET "${API_URL}/api/v1/produtos" || SMOKE_FAILED=1
 smoke 200 GET "${API_URL}/api/v1/pedidos" -H "x-api-key: ${STAFF_KEY}" || SMOKE_FAILED=1
 smoke 403 GET "${API_URL}/api/v1/pedidos" -H "Authorization: Bearer ${TOKEN}" || SMOKE_FAILED=1
+
+# Monólito: só por /legado/* com API key (Host monolito.jlapp.internal no ALB)
+smoke 200 GET "${API_URL}/legado/produtos" -H "x-api-key: ${STAFF_KEY}" || SMOKE_FAILED=1
+smoke 403 GET "${API_URL}/legado/produtos" || SMOKE_FAILED=1
 
 # Webhook: evento que o pagamento aceita e ignora (tipo_evento desconhecido), assinado
 # com o HMAC; sem assinatura o próprio serviço devolve 401.

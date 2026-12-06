@@ -60,3 +60,24 @@ resource "aws_eks_access_policy_association" "operators_admin" {
 
 # Sem access entry para a role de CI do repo terraform: ela so faz plan
 # (account/main.tf) e nao precisa de kubectl. Antes tinha ClusterAdmin.
+
+# Monólito (repo pos_tech_fiap): CI só edita o próprio namespace
+data "aws_iam_role" "github_actions_monolito" {
+  name = "github-actions-pos_tech_fiap"
+}
+
+resource "aws_eks_access_entry" "monolito" {
+  cluster_name  = module.master.eks_cluster.name
+  principal_arn = data.aws_iam_role.github_actions_monolito.arn
+}
+
+resource "aws_eks_access_policy_association" "monolito_edit" {
+  cluster_name  = module.master.eks_cluster.name
+  principal_arn = aws_eks_access_entry.monolito.principal_arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
+
+  access_scope {
+    type       = "namespace"
+    namespaces = ["monolito"]
+  }
+}

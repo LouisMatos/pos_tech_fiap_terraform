@@ -53,6 +53,10 @@ log "Removendo Ingress e AWS Load Balancer Controller (o ALB tem que sair antes 
 
 if command -v kubectl >/dev/null 2>&1 && command -v helm >/dev/null 2>&1 \
   && aws eks update-kubeconfig --region "${REGION}" --name "${CLUSTER_NAME}" >/dev/null 2>&1; then
+  # Monólito: o namespace leva junto o Ingress (regra no ALB) e o PVC do Postgres
+  # (volume EBS); precisa sair com o LBC e o CSI ainda rodando.
+  kubectl delete namespace monolito --ignore-not-found --wait=true --timeout=300s \
+    || warn "Falha ao remover o namespace monolito: confira ALB e volumes EBS depois."
   kubectl delete ingress --all -n default --wait=true --timeout=300s \
     || warn "Falha ao remover os Ingress (cluster inacessível?). Confira o ALB no console depois."
   helm uninstall aws-load-balancer-controller -n kube-system \

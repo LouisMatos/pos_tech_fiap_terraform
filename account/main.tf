@@ -82,6 +82,16 @@ locals {
       ]
   }) }
 
+  # Monólito: build/push da própria imagem + kubeconfig (DB é Postgres no cluster)
+  monolito = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = ["ecr:GetAuthorizationToken"], Resource = "*" },
+      { Effect = "Allow", Action = local.ecr_push_actions, Resource = format(local.arn, "ecr", "repository/jlapp-monolith") },
+      { Effect = "Allow", Action = ["eks:DescribeCluster"], Resource = format(local.arn, "eks", "cluster/jlapp-cluster-*") },
+    ]
+  })
+
   lambda = jsonencode({
     Version = "2012-10-17"
     Statement = [
@@ -116,6 +126,7 @@ module "github_oidc" {
     "pos_tech_fiap_pagamento"        = { inline_policy = local.servico["pagamento"] }
     "pos_tech_fiap_producao"         = { inline_policy = local.servico["producao"] }
     "pos_tech_fiap_lambda"           = { inline_policy = local.lambda }
+    "pos_tech_fiap"                  = { inline_policy = local.monolito }
     "pos_tech_fiap_terraform"        = { policy_arns = local.read_only, inline_policy = local.plan_only }
     "pos_tech_fiap_db"               = { policy_arns = local.read_only, inline_policy = local.plan_only }
     "pos_tech_fiap_lambda_terraform" = { policy_arns = local.read_only, inline_policy = local.plan_only }
