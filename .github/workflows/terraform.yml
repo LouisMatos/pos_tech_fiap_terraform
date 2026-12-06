@@ -23,7 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       localstack:
-        image: localstack/localstack:latest
+        # :latest exige auth token desde 23/03/2026; 4.12 é a Community fixada que a LocalStack indica
+        image: localstack/localstack:4.12
         ports: ["4566:4566"]
     steps:
       - uses: actions/checkout@v4
