@@ -17,9 +17,6 @@ spec:
     - name: amqp
       port: 5672
       targetPort: 5672
-    - name: management
-      port: 15672
-      targetPort: 15672
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -41,12 +38,12 @@ spec:
       terminationGracePeriodSeconds: 30
       containers:
         - name: rabbitmq
-          image: rabbitmq:3.13-management
+          # sem -management: menos RAM nos nodes do dev. Filas/DLQ: kubectl exec
+          # rabbitmq-0 -- rabbitmqctl list_queues name messages
+          image: rabbitmq:3.13
           ports:
             - name: amqp
               containerPort: 5672
-            - name: management
-              containerPort: 15672
           env:
             - name: RABBITMQ_DEFAULT_USER
               valueFrom: { secretKeyRef: { name: rabbitmq-credentials, key: username } }
@@ -58,18 +55,18 @@ spec:
               memory: 256Mi
             limits:
               memory: 512Mi
+          # tcpSocket: o exec de rabbitmq-diagnostics sobe uma VM Erlang a cada checagem
+          # (RAM e credito de CPU dos t4g)
           readinessProbe:
-            exec:
-              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            tcpSocket:
+              port: 5672
             initialDelaySeconds: 20
             periodSeconds: 10
-            timeoutSeconds: 10
           livenessProbe:
-            exec:
-              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            tcpSocket:
+              port: 5672
             initialDelaySeconds: 60
             periodSeconds: 30
-            timeoutSeconds: 10
           volumeMounts:
             - name: data
               mountPath: /var/lib/rabbitmq
