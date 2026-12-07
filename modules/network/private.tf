@@ -7,6 +7,7 @@ resource "aws_subnet" "private_subnet_1a" {
   tags = {
     Name                                        = format("%s-private-1a", var.cluster_name),
     "kubernetes.io/cluster/${var.cluster_name}" = "shared"
+    "kubernetes.io/role/internal-elb"           = "1"
   }
 }
 
@@ -19,6 +20,7 @@ resource "aws_subnet" "private_subnet_1c" {
   tags = {
     Name                                        = format("%s-private-1c", var.cluster_name),
     "kubernetes.io/cluster/${var.cluster_name}" = "shared"
+    "kubernetes.io/role/internal-elb"           = "1"
   }
 }
 
